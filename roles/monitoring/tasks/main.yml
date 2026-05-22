@@ -14,7 +14,7 @@
     profiles:
       - monitoring
     services:
-      - node-exporter
+      - node_exporter
       - cadvisor
       - prometheus
       - grafana
