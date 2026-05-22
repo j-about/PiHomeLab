@@ -1,0 +1,7 @@
+---
+- name: Deploy PiHomeLab AdGuard Home DNS
+  hosts: raspberry
+  become: true
+
+  roles:
+    - role: adguardhome

@@ -1,0 +1,7 @@
+---
+- name: Deploy PiHomeLab ISP VPN server
+  hosts: raspberry
+  become: true
+
+  roles:
+    - role: vpn_isp

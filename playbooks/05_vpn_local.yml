@@ -1,0 +1,7 @@
+---
+- name: Deploy PiHomeLab local VPN server
+  hosts: raspberry
+  become: true
+
+  roles:
+    - role: vpn_local

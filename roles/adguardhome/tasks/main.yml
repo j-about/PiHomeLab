@@ -1,0 +1,18 @@
+- name: Sync AdGuard Home configuration
+  ansible.posix.synchronize:
+    src: "{{ playbook_dir }}/../{{ item }}"
+    dest: /opt/pihomelab/
+  loop:
+    - adguardhome
+
+- name: Deploy AdGuard Home
+  community.docker.docker_compose_v2:
+    project_src: /opt/pihomelab
+    files:
+      - compose.yaml
+    profiles:
+      - adguardhome
+    services:
+      - adguardhome
+    pull: always
+    state: present

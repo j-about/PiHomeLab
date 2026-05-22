@@ -1,0 +1,234 @@
+name: pihomelab
+
+x-vpn-common: &vpn-common
+  devices:
+    - "/dev/net/tun"
+  cap_add:
+    - NET_ADMIN
+    - NET_RAW
+  sysctls:
+    net.ipv4.ip_forward: "1"
+    net.ipv6.conf.all.disable_ipv6: "1"
+    net.ipv6.conf.default.disable_ipv6: "1"
+    net.ipv6.conf.lo.disable_ipv6: "1"
+  restart: unless-stopped
+services:
+  node_exporter:
+    image: quay.io/prometheus/node-exporter:latest
+    container_name: node_exporter
+    profiles: [monitoring]
+    command:
+      - "--path.rootfs=/host"
+    network_mode: host
+    pid: host
+    volumes:
+      - /:/host:ro,rslave
+    restart: unless-stopped
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:latest
+    container_name: cadvisor
+    profiles: [monitoring]
+    networks:
+      - monitoring-network
+    ports:
+      - "8080:8080"
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    privileged: true
+    devices:
+      - /dev/kmsg
+    restart: unless-stopped
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    profiles: [monitoring]
+    networks:
+      - monitoring-network
+    ports:
+      - "9090:9090"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus-data:/prometheus
+    depends_on:
+      - node_exporter
+      - cadvisor
+    restart: unless-stopped
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    profiles: [monitoring]
+    networks:
+      - monitoring-network
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana-storage:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+  adguardhome:
+    image: adguard/adguardhome
+    container_name: adguardhome
+    profiles: [adguardhome, isp]
+    networks:
+      lan-network:
+        ipv4_address: ${ADGUARD_STATIC_IP}
+    volumes:
+      - ./adguardhome/work:/opt/adguardhome/work
+      - ./adguardhome/conf:/opt/adguardhome/conf
+    restart: unless-stopped
+  vpn-client:
+    build: ./vpn-client
+    container_name: vpn-client
+    profiles: [client-chain]
+    <<: *vpn-common
+    networks:
+      lan-network:
+        ipv4_address: ${VPN_CLIENT_STATIC_IP}
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - ./vpn-client/configs:/opt/vpn-client/configs
+    dns:
+      - ${VPN_CLIENT_DNS_1}
+      - ${VPN_CLIENT_DNS_2}
+    environment:
+      - VPN_USERNAME=${VPN_USERNAME}
+      - VPN_PASSWORD=${VPN_PASSWORD}
+  vpn-server-via-vpn-client-init:
+    build: ./vpn-server-via-vpn-client
+    container_name: vpn-server-via-vpn-client-init
+    profiles: [client-chain]
+    entrypoint: ["./bootstrap.sh"]
+    restart: "no"
+    volumes:
+      - ./vpn-server-via-vpn-client/conf:/opt/vpn-server-via-vpn-client/conf
+    environment:
+      - EASYRSA_REQ_CN=${EASYRSA_REQ_CN}
+      - VPN_SERVER_VIA_VPN_CLIENT_EASYRSA_SERVER_NAME=${VPN_SERVER_VIA_VPN_CLIENT_EASYRSA_SERVER_NAME}
+      - EASYRSA_CLIENT_NAME=${EASYRSA_CLIENT_NAME}
+      - VPN_SERVER_VIA_VPN_CLIENT_STATIC_IP=${VPN_SERVER_VIA_VPN_CLIENT_STATIC_IP}
+      - VPN_SERVER_VIA_VPN_CLIENT_PORT=${VPN_SERVER_VIA_VPN_CLIENT_PORT}
+      - VPN_SERVER_VIA_VPN_CLIENT_PROTOCOL=${VPN_SERVER_VIA_VPN_CLIENT_PROTOCOL}
+      - VPN_SERVER_VIA_VPN_CLIENT_NETWORK=${VPN_SERVER_VIA_VPN_CLIENT_NETWORK}
+      - VPN_SERVER_VIA_VPN_CLIENT_NETMASK=${VPN_SERVER_VIA_VPN_CLIENT_NETMASK}
+      - NETWORK=${NETWORK}
+      - NETMASK=${NETMASK}
+      - VPN_CLIENT_DNS_1=${VPN_CLIENT_DNS_1}
+      - VPN_CLIENT_DNS_2=${VPN_CLIENT_DNS_2}
+      - VPN_SERVER_VIA_VPN_CLIENT_HOST=${VPN_SERVER_VIA_VPN_CLIENT_HOST}
+      - VPN_CLIENT_STATIC_IP=${VPN_CLIENT_STATIC_IP}
+  vpn-server-via-vpn-client:
+    build: ./vpn-server-via-vpn-client
+    container_name: vpn-server-via-vpn-client
+    profiles: [client-chain]
+    <<: *vpn-common
+    networks:
+      lan-network:
+        ipv4_address: ${VPN_SERVER_VIA_VPN_CLIENT_STATIC_IP}
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - ./vpn-server-via-vpn-client/conf:/opt/vpn-server-via-vpn-client/conf
+    dns:
+      - ${VPN_CLIENT_DNS_1}
+      - ${VPN_CLIENT_DNS_2}
+    environment:
+      - VPN_CLIENT_STATIC_IP=${VPN_CLIENT_STATIC_IP}
+    depends_on:
+      vpn-client:
+        condition: service_healthy
+      vpn-server-via-vpn-client-init:
+        condition: service_completed_successfully
+  vpn-server-via-isp-init:
+    build: ./vpn-server-via-isp
+    container_name: vpn-server-via-isp-init
+    profiles: [isp]
+    entrypoint: ["./bootstrap.sh"]
+    restart: "no"
+    volumes:
+      - ./vpn-server-via-isp/conf:/opt/vpn-server-via-isp/conf
+    environment:
+      - EASYRSA_REQ_CN=${EASYRSA_REQ_CN}
+      - VPN_SERVER_VIA_ISP_EASYRSA_SERVER_NAME=${VPN_SERVER_VIA_ISP_EASYRSA_SERVER_NAME}
+      - EASYRSA_CLIENT_NAME=${EASYRSA_CLIENT_NAME}
+      - VPN_SERVER_VIA_ISP_STATIC_IP=${VPN_SERVER_VIA_ISP_STATIC_IP}
+      - VPN_SERVER_VIA_ISP_PORT=${VPN_SERVER_VIA_ISP_PORT}
+      - VPN_SERVER_VIA_ISP_PROTOCOL=${VPN_SERVER_VIA_ISP_PROTOCOL}
+      - VPN_SERVER_VIA_ISP_NETWORK=${VPN_SERVER_VIA_ISP_NETWORK}
+      - VPN_SERVER_VIA_ISP_NETMASK=${VPN_SERVER_VIA_ISP_NETMASK}
+      - NETWORK=${NETWORK}
+      - NETMASK=${NETMASK}
+      - ADGUARD_STATIC_IP=${ADGUARD_STATIC_IP}
+      - VPN_SERVER_VIA_ISP_HOST=${VPN_SERVER_VIA_ISP_HOST}
+  vpn-server-via-isp:
+    build: ./vpn-server-via-isp
+    container_name: vpn-server-via-isp
+    profiles: [isp]
+    <<: *vpn-common
+    networks:
+      lan-network:
+        ipv4_address: ${VPN_SERVER_VIA_ISP_STATIC_IP}
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - ./vpn-server-via-isp/conf:/opt/vpn-server-via-isp/conf
+    dns:
+      - ${ADGUARD_STATIC_IP}
+    depends_on:
+      adguardhome:
+        condition: service_started
+      vpn-server-via-isp-init:
+        condition: service_completed_successfully
+  vpn-server-local-init:
+    build: ./vpn-server-local
+    container_name: vpn-server-local-init
+    profiles: [local]
+    entrypoint: ["./bootstrap.sh"]
+    restart: "no"
+    volumes:
+      - ./vpn-server-local/conf:/opt/vpn-server-local/conf
+    environment:
+      - EASYRSA_REQ_CN=${EASYRSA_REQ_CN}
+      - VPN_SERVER_LOCAL_EASYRSA_SERVER_NAME=${VPN_SERVER_LOCAL_EASYRSA_SERVER_NAME}
+      - EASYRSA_CLIENT_NAME=${EASYRSA_CLIENT_NAME}
+      - VPN_SERVER_LOCAL_STATIC_IP=${VPN_SERVER_LOCAL_STATIC_IP}
+      - VPN_SERVER_LOCAL_PORT=${VPN_SERVER_LOCAL_PORT}
+      - VPN_SERVER_LOCAL_PROTOCOL=${VPN_SERVER_LOCAL_PROTOCOL}
+      - VPN_SERVER_LOCAL_NETWORK=${VPN_SERVER_LOCAL_NETWORK}
+      - VPN_SERVER_LOCAL_NETMASK=${VPN_SERVER_LOCAL_NETMASK}
+      - NETWORK=${NETWORK}
+      - NETMASK=${NETMASK}
+      - VPN_SERVER_LOCAL_HOST=${VPN_SERVER_LOCAL_HOST}
+  vpn-server-local:
+    build: ./vpn-server-local
+    container_name: vpn-server-local
+    profiles: [local]
+    <<: *vpn-common
+    networks:
+      lan-network:
+        ipv4_address: ${VPN_SERVER_LOCAL_STATIC_IP}
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - ./vpn-server-local/conf:/opt/vpn-server-local/conf
+    depends_on:
+      vpn-server-local-init:
+        condition: service_completed_successfully
+networks:
+  monitoring-network:
+    driver: bridge
+  lan-network:
+    driver: macvlan
+    driver_opts:
+      parent: eth0
+    ipam:
+      config:
+        - subnet: ${NETWORK}/${CIDR}
+          gateway: ${GATEWAY}
+volumes:
+  prometheus-data:
+  grafana-storage:

@@ -1,0 +1,7 @@
+---
+- name: Deploy PiHomeLab monitoring stack
+  hosts: raspberry
+  become: true
+
+  roles:
+    - role: monitoring

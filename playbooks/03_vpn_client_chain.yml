@@ -1,0 +1,7 @@
+---
+- name: Deploy PiHomeLab client-chain VPN
+  hosts: raspberry
+  become: true
+
+  roles:
+    - role: vpn_client_chain

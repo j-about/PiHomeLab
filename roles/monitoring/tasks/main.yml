@@ -1,0 +1,22 @@
+- name: Sync monitoring configuration
+  ansible.posix.synchronize:
+    src: "{{ playbook_dir }}/../{{ item }}"
+    dest: /opt/pihomelab/
+  loop:
+    - prometheus.yml
+    - grafana
+
+- name: Deploy monitoring services
+  community.docker.docker_compose_v2:
+    project_src: /opt/pihomelab
+    files:
+      - compose.yaml
+    profiles:
+      - monitoring
+    services:
+      - node-exporter
+      - cadvisor
+      - prometheus
+      - grafana
+    pull: always
+    state: present

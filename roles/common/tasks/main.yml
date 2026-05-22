@@ -1,0 +1,15 @@
+- name: Ensure the PiHomeLab project directory exists
+  ansible.builtin.file:
+    path: /opt/pihomelab
+    state: directory
+    mode: "0755"
+    owner: "{{ ansible_user }}"
+    group: "{{ ansible_user }}"
+
+- name: Sync shared project files
+  ansible.posix.synchronize:
+    src: "{{ playbook_dir }}/../{{ item }}"
+    dest: /opt/pihomelab/
+  loop:
+    - .env
+    - compose.yaml

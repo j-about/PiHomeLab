@@ -1,0 +1,20 @@
+- name: Sync client-chain service definitions
+  ansible.posix.synchronize:
+    src: "{{ playbook_dir }}/../{{ item }}"
+    dest: /opt/pihomelab/
+  loop:
+    - vpn-client
+    - vpn-server-via-vpn-client
+
+- name: Deploy client-chain services
+  community.docker.docker_compose_v2:
+    project_src: /opt/pihomelab
+    files:
+      - compose.yaml
+    profiles:
+      - client-chain
+    services:
+      - vpn-client
+      - vpn-server-via-vpn-client
+    pull: always
+    state: present

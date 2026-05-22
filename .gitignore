@@ -1,0 +1,14 @@
+.env
+.envrc
+
+adguardhome/work/*
+adguardhome/conf/*
+
+vpn-client/configs/*
+vpn-server-via-vpn-client/conf/*
+
+vpn-server-via-isp/conf/*
+
+vpn-server-local/conf/*
+
+!.gitkeep

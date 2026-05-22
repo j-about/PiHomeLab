@@ -1,0 +1,53 @@
+---
+- name: PiHomeLab orchestrator
+  hosts: raspberry
+  become: true
+
+  vars:
+    profile_role_map:
+      monitoring: monitoring
+      adguardhome: adguardhome
+      client-chain: vpn_client_chain
+      isp: vpn_isp
+      local: vpn_local
+
+    known_profiles: "{{ profile_role_map.keys() | list }}"
+
+    selected_profiles: >-
+      {{ lookup('env', 'COMPOSE_PROFILES') | default('', true)
+         | split(',')
+         | map('trim')
+         | reject('equalto', '')
+         | unique
+         | list }}
+
+    unknown_profiles: "{{ selected_profiles | difference(known_profiles) }}"
+
+    ordered_selection: "{{ known_profiles | select('in', selected_profiles) | list }}"
+
+  pre_tasks:
+    - name: Assert COMPOSE_PROFILES is set and non-empty
+      ansible.builtin.assert:
+        that:
+          - selected_profiles | length > 0
+        fail_msg: >-
+          COMPOSE_PROFILES is empty or unset. Set it in .env (e.g.
+          COMPOSE_PROFILES="monitoring,adguardhome,isp") so direnv exports it
+          before running this playbook.
+        success_msg: "Selected profiles: {{ selected_profiles | join(', ') }}"
+
+    - name: Assert all selected profiles are known
+      ansible.builtin.assert:
+        that:
+          - unknown_profiles | length == 0
+        fail_msg: >-
+          Unknown profile(s): {{ unknown_profiles | join(', ') }}.
+          Valid profiles are: {{ known_profiles | join(', ') }}.
+
+  tasks:
+    - name: Deploy selected components
+      ansible.builtin.include_role:
+        name: "{{ profile_role_map[item] }}"
+      loop: "{{ ordered_selection }}"
+      loop_control:
+        label: "{{ item }} -> {{ profile_role_map[item] }}"
